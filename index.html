@@ -146,6 +146,18 @@
     .rank-name { font-weight: 700; font-size: .82rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .rank-val { margin-left: auto; font-weight: 800; font-size: .82rem; color: #0f172a; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .rank-meta { font-size: .7rem; color: #64748b; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Tren 10 pelanggan tertinggi: satu grafik kecil per pelanggan, karena 10 garis dalam satu grafik tidak bisa dibedakan. */
+    .tren-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .tren-item { min-width: 0; padding: 8px 10px 6px; border: 1px solid #eef2f6; border-radius: 10px; }
+    .tren-head { display: flex; align-items: baseline; gap: 6px; font-size: .74rem; }
+    .tren-no { flex: 0 0 auto; font-weight: 800; color: #64748b; }
+    .tren-name { flex: 1; min-width: 0; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tren-val { flex: 0 0 auto; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .tren-meta { font-size: .68rem; font-weight: 600; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tren-box { position: relative; height: 86px; margin-top: 4px; }
+    .tren-note { margin-top: 8px; font-size: .7rem; font-weight: 600; color: #64748b; }
+    .tren-grid .empty-state { grid-column: 1 / -1; }
+    @media (max-width: 400px) { .tren-grid { grid-template-columns: 1fr; } }
     .rank-bar { height: 4px; background: #f1f5f9; border-radius: 4px; margin-top: 5px; overflow: hidden; }
     .rank-bar > div { height: 100%; border-radius: 4px; }
     .rank-prio { color: #d97706; font-size: .7rem; flex: 0 0 auto; }
@@ -669,6 +681,29 @@
         </div>
       </div>
 
+      <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+          <div class="chart-card">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div><h6 class="fw-800 text-uppercase text-muted mb-0 eyebrow">Tren kWh 10 Pelanggan Tertinggi</h6><small id="tren-kwh-sub" class="text-primary fw-600">Per bulan</small></div>
+              <div class="icon-chip bg-primary bg-opacity-10"><i class="fas fa-chart-line text-primary"></i></div>
+            </div>
+            <div id="tren-kwh" class="tren-grid"></div>
+            <div id="tren-kwh-note" class="tren-note"></div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="chart-card">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div><h6 class="fw-800 text-uppercase text-muted mb-0 eyebrow">Tren RPPTL 10 Pelanggan Tertinggi</h6><small id="tren-rpptl-sub" class="text-success fw-600">Per bulan</small></div>
+              <div class="icon-chip bg-success bg-opacity-10"><i class="fas fa-chart-line text-success"></i></div>
+            </div>
+            <div id="tren-rpptl" class="tren-grid"></div>
+            <div id="tren-rpptl-note" class="tren-note"></div>
+          </div>
+        </div>
+      </div>
+
       <div class="data-card mb-4">
         <div class="bg-white py-3 px-3 d-flex flex-wrap gap-3 justify-content-between align-items-center border-bottom">
           <div class="d-flex align-items-center">
@@ -822,7 +857,7 @@
 <script>
 /* ═══════════════════ UTIL ═══════════════════ */
 const S = {
-  cols: [], padam: null, ulps: [], rows: [], view: [], sorek: null, sorekObjs: null, appliedUlp: '', charts: {}, loading: null, loaded: false,
+  cols: [], padam: null, ulps: [], rows: [], view: [], sorek: null, sorekObjs: null, appliedUlp: '', charts: {}, trenCharts: { kwh: [], rpptl: [] }, loading: null, loaded: false,
   page: 'prioritas', nps: null, npsError: '', npsSheet: 0, npsSel: {}, npsCharts: {}, npsLoading: null,
 };
 const $ = (id) => document.getElementById(id);
@@ -1054,7 +1089,7 @@ const isMobile = () => window.innerWidth < 992;
 
 function toggleSidebar() {
   document.body.classList.toggle(isMobile() ? 'sidebar-open' : 'sidebar-collapsed');
-  if (!isMobile()) setTimeout(() => Object.values(S.charts).concat(Object.values(S.npsCharts)).forEach((c) => c && c.resize()), 320);
+  if (!isMobile()) setTimeout(() => Object.values(S.charts).concat(Object.values(S.npsCharts), S.trenCharts.kwh, S.trenCharts.rpptl).forEach((c) => c && c.resize()), 320);
 }
 
 function pageTitle(id) {
@@ -1466,22 +1501,120 @@ function renderSorek() {
   $('rpptl-sub').textContent = sub || 'Pendapatan RPPTL';
 
   const empty = (msg) => `<li class="empty-state"><i class="fas fa-file-circle-question"></i>${esc(msg)}</li>`;
-  if (!all.length) {
-    const msg = (S.sorek && S.sorek.note) || 'Data SOREK belum tersedia.';
+  const kosong = (msg) => {
     $('top-kwh').innerHTML = empty(msg);
     $('top-rpptl').innerHTML = empty(msg);
-    return;
-  }
-  if (!rows.length) {
-    const msg = scope === 'prio' ? 'Tidak ada pelanggan prioritas di SOREK untuk pilihan ini.' : 'Tidak ada data SOREK untuk pilihan ini.';
-    $('top-kwh').innerHTML = empty(msg);
-    $('top-rpptl').innerHTML = empty(msg);
-    return;
-  }
+    renderTren('kwh', [], month, all, msg);
+    renderTren('rpptl', [], month, all, msg);
+  };
+  if (!all.length) { kosong((S.sorek && S.sorek.note) || 'Data SOREK belum tersedia.'); return; }
+  if (!rows.length) { kosong(scope === 'prio' ? 'Tidak ada pelanggan prioritas di SOREK untuk pilihan ini.' : 'Tidak ada data SOREK untuk pilihan ini.'); return; }
   const top = (k) => rows.slice().sort((a, b) => b[k] - a[k] || (a.idpel < b.idpel ? -1 : 1)).slice(0, 10);
-  const kwhFmt = { short: (v) => `${fmt(v)} kWh`, full: (v) => `${fmt(v)} kWh` };
-  $('top-kwh').innerHTML = rankHtml(top('kwh'), 'kwh', kwhFmt, BLUE, prioAll);
-  $('top-rpptl').innerHTML = rankHtml(top('rpptl'), 'rpptl', { short: rupiahSingkat, full: rupiah }, '#10B981', prioAll);
+  const topKwh = top('kwh'), topRp = top('rpptl');
+  $('top-kwh').innerHTML = rankHtml(topKwh, 'kwh', TREN.kwh.fmt, BLUE, prioAll);
+  $('top-rpptl').innerHTML = rankHtml(topRp, 'rpptl', TREN.rpptl.fmt, '#10B981', prioAll);
+  renderTren('kwh', topKwh, month, all);
+  renderTren('rpptl', topRp, month, all);
+}
+
+/* ═══════════════════ TREN 10 PELANGGAN TERTINGGI ═══════════════════ */
+// Pelanggan yang sama dengan daftar 10 besar di atasnya, per bulan dalam tahun bulan SOREK yang dipilih.
+// Skala tiap grafik mulai 0 dan mengikuti pelanggannya sendiri; besarnya dibandingkan lewat angka di kepala grafik.
+// SOREK_TOP hanya menyimpan 10 besar tiap ULP dan pelanggan prioritas, jadi bulan ketika pelanggan bukan
+// keduanya tidak punya angka dan garisnya putus di situ.
+const ringkas = (v) => {
+  const a = Math.abs(v);
+  if (a >= 1e9) return (v / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' M';
+  if (a >= 1e6) return (v / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt';
+  if (a >= 1e3) return (v / 1e3).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' rb';
+  return fmt(v);
+};
+const TREN = {
+  // Warna garis: biru dan hijau daftar di atas, digelapkan supaya garis >= 3:1 di latar putih.
+  kwh: { warna: '#0077B6', judul: 'kWh', fmt: { short: (v) => `${fmt(v)} kWh`, full: (v) => `${fmt(v)} kWh` } },
+  rpptl: { warna: '#047857', judul: 'RPPTL', fmt: { short: rupiahSingkat, full: rupiah } },
+};
+const TREN_BLN = NAMA_BULAN.map((b) => b.slice(0, 3));
+
+function renderTren(key, list, month, all, pesan) {
+  const T = TREN[key];
+  const box = $('tren-' + key), note = $('tren-' + key + '-note');
+  S.trenCharts[key].forEach((c) => c.destroy());
+  S.trenCharts[key] = [];
+  note.textContent = '';
+  const tahun = String(month || '').slice(0, 4);
+  $('tren-' + key + '-sub').textContent = tahun ? `Per bulan ${tahun} · pelanggan yang sama dengan daftar di atas` : 'Per bulan';
+  if (!list.length) {
+    box.innerHTML = `<div class="empty-state"><i class="fas fa-file-circle-question"></i>${esc(pesan || 'Belum ada pelanggan untuk ditampilkan.')}</div>`;
+    return;
+  }
+
+  const ada = new Set(((S.sorek && S.sorek.months) || []).filter((m) => m.slice(0, 4) === tahun));
+  const nilai = {};
+  all.forEach((r) => { if (r.thbl.slice(0, 4) === tahun) nilai[r.idpel + '|' + r.thbl] = r[key]; });
+  const bulan = TREN_BLN.map((_, i) => tahun + String(i + 1).padStart(2, '0'));
+  const pilih = bulan.indexOf(month);
+  let putus = 0;
+  const seri = list.map((r) => bulan.map((m) => {
+    const v = nilai[r.idpel + '|' + m];
+    if (v == null && ada.has(m)) putus++;
+    return v == null ? null : v;
+  }));
+
+  box.innerHTML = list.map((r, i) => {
+    const d = seri[i];
+    const lalu = pilih > 0 ? d[pilih - 1] : null;
+    const ubah = lalu ? (d[pilih] - lalu) / lalu : null;
+    const ket = ubah == null ? `${esc(r.ulp)}`
+      : `${esc(r.ulp)} · ${ubah > 0 ? '▲' : ubah < 0 ? '▼' : '='} ${esc(Math.abs(ubah * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }))}% dari ${esc(TREN_BLN[pilih - 1])}`;
+    return `
+    <div class="tren-item">
+      <div class="tren-head">
+        <span class="tren-no">${i + 1}</span>
+        <span class="tren-name" title="${esc(r.nama)} · IDPEL ${esc(r.idpel)}">${esc(r.nama || r.idpel)}</span>
+        <span class="tren-val" title="${esc(T.fmt.full(r[key]))}">${esc(T.fmt.short(r[key]))}</span>
+      </div>
+      <div class="tren-meta">${ket}</div>
+      <div class="tren-box"><canvas role="img" aria-label="${esc(`${r.nama || r.idpel}: ${T.judul} per bulan ${tahun}`)}"></canvas></div>
+    </div>`;
+  }).join('');
+  if (putus) {
+    note.textContent = 'Garis putus: bulan itu pelanggan tidak masuk 10 besar ULP-nya dan bukan pelanggan prioritas, '
+      + 'jadi angkanya tidak tersimpan di SOREK_TOP.';
+  }
+  if (typeof Chart === 'undefined') return;
+
+  box.querySelectorAll('canvas').forEach((cv, i) => {
+    const d = seri[i];
+    S.trenCharts[key].push(new Chart(cv, {
+      type: 'line',
+      data: {
+        labels: TREN_BLN,
+        datasets: [{
+          data: d, borderColor: T.warna, backgroundColor: T.warna, borderWidth: 2,
+          pointRadius: d.map((_, j) => (j === pilih ? 4 : 2.5)), pointHoverRadius: 5,
+          tension: 0.3, cubicInterpolationMode: 'monotone', spanGaps: false, fill: false,
+        }],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            displayColors: false,
+            callbacks: { title: (it) => `${NAMA_BULAN[it[0].dataIndex]} ${tahun}`, label: (c) => ' ' + T.fmt.full(c.parsed.y) },
+          },
+        },
+        scales: {
+          y: { beginAtZero: true, grace: '8%', border: { display: false }, grid: { color: '#eef2f6' },
+            ticks: { maxTicksLimit: 3, font: { size: 9, weight: '600' }, callback: (v) => ringkas(v) } },
+          x: { grid: { display: false },
+            ticks: { autoSkip: false, maxRotation: 0, font: { size: 9, weight: '600' }, callback: (_, j) => TREN_BLN[j].charAt(0) } },
+        },
+      },
+    }));
+  });
 }
 
 /* ═══════════════════ NPS ═══════════════════ */
