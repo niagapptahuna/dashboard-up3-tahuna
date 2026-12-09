@@ -404,6 +404,9 @@
     .pt-mini .trk span { display: block; height: 100%; background: #125D72; }
     .pt-chart { position: relative; height: 260px; }
     .pt-empty { font-size: .8rem; font-weight: 600; color: #475569; padding: 14px 0 4px; }
+    .pt-note { font-size: .74rem; font-weight: 600; color: #475569; margin: 0 0 8px; }
+    .pt-hari .pt-chart-title { margin: 14px 0 4px; }
+    .pt-hari .pt-chart-title:first-child, .pt-hari .pt-note + .pt-chart-title { margin-top: 2px; }
     /* Tiap kartu Saldo Piutang satu warna korporat polos (PT_TEMA, --c dan --ts): pita judul, kepala tabel, baris UP3
        dan grafik. Warna lain di kartu hanya yang membawa arti (tingkat progres, status tindak lanjut). */
     .pt-tema .pt-band { margin: -16px -16px 14px; padding: 14px 16px; border-radius: 16px 16px 0 0; background: var(--c); }
@@ -422,6 +425,7 @@
     .shot-besar .pt-sec-title { font-size: 1.2rem; }
     .shot-besar .pt-chart-title { font-size: 1.05rem; }
     .shot-besar .pt-empty { font-size: 1.05rem; }
+    .shot-besar .pt-note { font-size: .95rem; }
     .shot-besar .dt-facts { gap: 8px 30px; }
     .shot-besar .dt-facts li { font-size: 1rem; }
     .shot-besar .dt-facts b { font-size: 1.55rem; }
@@ -2396,6 +2400,8 @@ const ptGaya = (k) => `--c:${PT_TEMA[k].c};--ts:${PT_TEMA[k].ts}`;
 // Grafik saldo rata-rata: realisasi warna kartunya, bulan berjalan emas tua, target abu-abu. Emas dan abu-abu >= 4.5:1
 // di latar putih karena label angkanya ikut warna garis.
 const PT_RATA_WARNA = { real: PT_TEMA.rata.c, kini: '#A16207', target: '#64748B' };
+// Pelunasan harian: bulan ini warna kartu, bulan lalu cokelat tua (lolos uji CVD terhadap #125D72, kontras >= 3:1).
+const PT_HARI_WARNA = { kini: PT_TEMA.harian.c, lalu: '#B45309' };
 const PT = { res: null, m: null, error: '', loading: null, view: 'harian', rataUnit: '', hariUnit: '', charts: {},
   tl: { res: null, rows: [], byId: {}, loading: null, error: '', unit: '', st: '', lbr: '', q: '', target: '' } };
 
@@ -2404,6 +2410,8 @@ const ptNum = (n) => (n == null || !isFinite(n) ? '–' : Math.round(n).toLocale
 const ptPct = (x) => (x == null || !isFinite(x) ? '–' : (x * 100).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%');
 const ptRp = (n) => (n == null || !isFinite(n) ? '–' : rupiahSingkat(n));
 const ptBulan = (ym) => (ym ? `${DT_BLN_PANJANG[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : '');
+const ptGeserBulan = (ym, n) => { const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+const ptJmlHari = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
 const ptWaktu = (w) => (w ? `${dtTgl(dtDate(w), true)}${w.length > 10 ? ', ' + w.slice(11, 16) : ''} WITA` : '');
 // Waktu ISO (UTC) sebagai "YYYY-MM-DD HH:mm" WITA, untuk bila catatan harian tidak tersedia.
 function ptWita(iso) {
@@ -2558,9 +2566,22 @@ function ptModel(res) {
   if (!rekap.tanggal.length && !rekap.catatan) {
     rekap.catatan = `Tab REKAP_PELUNASAN belum memuat pelunasan ${ptBulan(blnRekap)}. Tempel Rekap pelunasan bulan ini di tab itu.`;
   }
+  // Pembanding dari tab REKAP_PELUNASAN_LALU: bulan terakhir di tab itu yang lebih awal dari bulan Rekap.
+  const PL = res.pelunasanLalu;
+  const blnSebelum = blnRekap ? ptGeserBulan(blnRekap, -1) : '';
+  const blnLalu = PL ? PL.tanggal.map((t) => t.slice(0, 7)).filter((b) => b < blnRekap).pop() || '' : '';
+  const iLalu = PL ? PL.tanggal.map((t, i) => (t.slice(0, 7) === blnLalu ? i : -1)).filter((i) => i >= 0) : [];
+  const rekapLalu = { bulan: blnLalu, tanggal: iLalu.map((i) => PL.tanggal[i]), unit: {}, catatan: '' };
+  if (PL) Object.keys(PL.unit || {}).forEach((k) => { rekapLalu.unit[k] = iLalu.map((i) => PL.unit[k][i]); });
+  if (!PL) rekapLalu.catatan = 'Perbarui Apps Script (deploy versi baru) untuk membandingkan dengan bulan lalu.';
+  else if (!iLalu.length) {
+    rekapLalu.catatan = PL.catatan || `Tab REKAP_PELUNASAN_LALU belum memuat pelunasan ${ptBulan(blnSebelum)}. Tempel Rekap pelunasan bulan itu di tab tersebut.`;
+  } else if (blnLalu !== blnSebelum) {
+    rekapLalu.catatan = `Pembanding ${ptBulan(blnLalu)}: tab REKAP_PELUNASAN_LALU belum memuat ${ptBulan(blnSebelum)}.`;
+  }
 
   return {
-    units, ulp, up3: units[units.length - 1], satker, warn, bulan, bi, rekap, sumberAkhir,
+    units, ulp, up3: units[units.length - 1], satker, warn, bulan, bi, rekap, rekapLalu, sumberAkhir,
     stamp: ptWaktu(waktu),
     lalu: lalu ? lalu[0] : '',
   };
@@ -3033,62 +3054,149 @@ function ptRenderRata() {
   });
 }
 
-/** Pelunasan harian (RPPTL per TGLBUKU) untuk unit terpilih, dari tab REKAP_PELUNASAN. */
+/**
+ * Rekap pelunasan satu bulan sebagai deret per tanggal 1..n: [lbr, RPPTL]. Tanggal yang tidak ada di Rekap: 0 bila
+ * sebelum TGLBUKU terakhir, null (belum ada data) bila sesudahnya.
+ */
+function ptDeretHari(rk, seri, n) {
+  const p = {};
+  rk.tanggal.forEach((t, i) => { p[Number(t.slice(8, 10))] = seri[i]; });
+  const akhir = Number(rk.tanggal[rk.tanggal.length - 1].slice(8, 10));
+  const isi = Array.from({ length: n }, (_, i) => p[i + 1] || (i + 1 <= akhir ? [0, 0] : null));
+  let jalan = 0;
+  const kum = isi.map((x) => (x ? (jalan += x[1]) : null));
+  return { akhir, isi, kum, s: (d) => ptJumlah(isi.slice(0, d).filter(Boolean)) };
+}
+
+/**
+ * Pelunasan harian (RPPTL per TGLBUKU) unit terpilih dari tab REKAP_PELUNASAN, dibanding bulan lalu (REKAP_PELUNASAN_LALU)
+ * pada tanggal yang sama: grafik per tanggal dan grafik kumulatif.
+ */
 function ptRenderHari() {
   const m = PT.m;
-  const r = m.rekap;
-  if (PT.charts.hari) { PT.charts.hari.destroy(); delete PT.charts.hari; }
+  const r = m.rekap, L = m.rekapLalu || { tanggal: [], unit: {}, catatan: '' };
+  ['hari', 'kum'].forEach((k) => { if (PT.charts[k]) { PT.charts[k].destroy(); delete PT.charts[k]; } });
   const box = $('pt-hari-box');
   const u = m.units.find((x) => x.kode === (PT.hariUnit || m.up3.kode)) || m.up3;
   const seri = r.unit[u.kode];
-  $('pt-hari-title').textContent = `Pelunasan harian${r.bulan ? ' ' + ptBulan(r.bulan) : ''}${r.tanggal.length ? ', ' + u.nama : ''}`;
-  $('pt-hari-sub').textContent = r.tanggal.length ? `RPPTL per tanggal buku, s.d. ${dtTgl(dtDate(r.tanggal[r.tanggal.length - 1]), true)}` : '';
-  if (!r.tanggal.length || !seri) {
+  const seriL = L.tanggal.length ? L.unit[u.kode] : null;
+  const ada = !!(r.tanggal.length && seri);
+  const banding = ada && !!seriL;
+  $('pt-hari-title').textContent = `Pelunasan harian${r.bulan ? ' ' + ptBulan(r.bulan) : ''}${banding ? ' dibanding ' + ptBulan(L.bulan) : ''}${ada ? ', ' + u.nama : ''}`;
+  if (!ada) {
+    $('pt-hari-sub').textContent = '';
     $('pt-hari-facts').innerHTML = '';
     box.className = 'pt-empty';
     box.textContent = r.catatan || `Rekap pelunasan tidak memuat ${u.nama}.`;
     return;
   }
-  const tot = ptJumlah(seri);
-  const iMax = seri.reduce((b, x, i) => (x[1] > seri[b][1] ? i : b), 0);
-  $('pt-hari-facts').innerHTML = `<li><b>${ptRp(tot[1])}</b>Terlunasi, ${ptNum(tot[0])} lbr</li>
-    <li><b>${ptRp(tot[1] / seri.length)}</b>Rata-rata per hari (${seri.length} hari)</li>
-    <li><b>${ptRp(seri[iMax][1])}</b>Tertinggi, ${dtTgl(dtDate(r.tanggal[iMax]))}</li>`;
+  const nm = (b) => DT_BLN_PANJANG[Number(b.slice(5, 7)) - 1];
+  const tglAkhir = (rk) => dtTgl(dtDate(rk.tanggal[rk.tanggal.length - 1]), true);
+  $('pt-hari-sub').textContent = `RPPTL per tanggal buku, s.d. ${tglAkhir(r)}${banding ? `; ${nm(L.bulan)} s.d. ${tglAkhir(L)}` : ''}`;
+  const n = Math.max(ptJmlHari(r.bulan), banding ? ptJmlHari(L.bulan) : 0);
+  const A = ptDeretHari(r, seri, n);
+  const B = banding ? ptDeretHari(L, seriL, n) : null;
+  const d = A.akhir;
+  if (banding) {
+    // Dibanding pada tanggal yang sama: tgl 1 s.d. TGLBUKU terakhir bulan ini (atau s.d. akhir data bulan lalu bila lebih pendek).
+    const dL = Math.min(d, B.akhir);
+    const kini = A.s(d), lalu = B.s(dL), totL = B.s(n);
+    const sel = kini[1] - lalu[1];
+    const pct = lalu[1] > 0 ? Math.abs(sel / lalu[1] * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%' : '';
+    const arah = sel > 0 ? ['hijau', '▲', 'Lebih tinggi'] : sel < 0 ? ['merah', '▼', 'Lebih rendah'] : ['', '=', 'Sama dengan'];
+    const ket = sel && pct ? `${arah[2]} ${ptRp(Math.abs(sel))} dari ${nm(L.bulan)}` : sel ? `${arah[2]} dari ${nm(L.bulan)}` : `${arah[2]} ${nm(L.bulan)}`;
+    const hariSama = Array.from({ length: dL }, (_, i) => i);
+    const diAtas = hariSama.filter((i) => A.isi[i][1] > B.isi[i][1]).length;
+    $('pt-hari-facts').innerHTML = `<li><b>${ptRp(kini[1])}</b>${nm(r.bulan)} s.d. tgl ${d}, ${ptNum(kini[0])} lbr</li>
+      <li><b>${ptRp(lalu[1])}</b>${nm(L.bulan)} s.d. tgl ${dL}, ${ptNum(lalu[0])} lbr</li>
+      <li><b${arah[0] ? ` class="pt-lv-${arah[0]}"` : ''}>${arah[1]} ${pct || ptRp(Math.abs(sel))}</b>${ket}</li>
+      <li><b>${diAtas} dari ${dL} hari</b>Harian di atas ${nm(L.bulan)}</li>
+      <li><b>${ptRp(totL[1])}</b>Total ${nm(L.bulan)}${B.akhir < ptJmlHari(L.bulan) ? ' s.d. tgl ' + B.akhir : ''}, ${ptNum(totL[0])} lbr</li>`;
+  } else {
+    const tot = ptJumlah(seri);
+    const iMax = seri.reduce((b, x, i) => (x[1] > seri[b][1] ? i : b), 0);
+    $('pt-hari-facts').innerHTML = `<li><b>${ptRp(tot[1])}</b>Terlunasi, ${ptNum(tot[0])} lbr</li>
+      <li><b>${ptRp(tot[1] / seri.length)}</b>Rata-rata per hari (${seri.length} hari)</li>
+      <li><b>${ptRp(seri[iMax][1])}</b>Tertinggi, ${dtTgl(dtDate(r.tanggal[iMax]))}</li>`;
+  }
 
-  // Sumbu tanggal 1 s.d. akhir bulan. Tanggal yang tidak ada di Rekap: 0 bila sebelum TGLBUKU terakhir,
-  // kosong (belum ada data) bila sesudahnya.
-  const awal = dtDate(r.bulan + '-01');
-  const nHari = new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + 1, 0)).getUTCDate();
-  const akhir = dtDate(r.tanggal[r.tanggal.length - 1]).getUTCDate();
-  const perHari = {};
-  r.tanggal.forEach((t, i) => { perHari[dtDate(t).getUTCDate()] = seri[i]; });
-  const hariKe = Array.from({ length: nHari }, (_, i) => i + 1);
-  const isi = hariKe.map((d) => perHari[d] || (d <= akhir ? [0, 0] : null));
-  const tgl = (d) => new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth(), d));
-  const hari = (d) => `${DT_HARI_PANJANG[dtDow(tgl(d))]}, ${dtTgl(tgl(d), true)}`;
-  box.className = 'pt-chart';
-  box.innerHTML = `<canvas id="pt-chart-hari" role="img" aria-label="${esc(`Pelunasan harian ${u.nama}, ${ptBulan(r.bulan)}: `
-    + hariKe.filter((d) => isi[d - 1]).map((d) => `${d} ${ptRp(isi[d - 1][1])}`).join(', '))}"></canvas>`;
+  // Deret berurutan waktu: bulan lalu dulu (batang kiri), lalu bulan ini.
+  const deret = (B ? [{ bln: L.bulan, D: B, warna: PT_HARI_WARNA.lalu, lalu: true }] : []).concat([{ bln: r.bulan, D: A, warna: PT_HARI_WARNA.kini, lalu: false }]);
+  const hariKe = Array.from({ length: n }, (_, i) => i + 1);
+  const hari = (bln, t) => { const x = dtDate(`${bln}-${String(t).padStart(2, '0')}`); return `${DT_HARI_PANJANG[dtDow(x)]}, ${dtTgl(x, true)}`; };
+  const ringkas = (D, f) => hariKe.filter((t) => D.isi[t - 1]).map((t) => `${t} ${ptRp(f(t - 1))}`).join(', ');
+  const catatan = L.catatan || (L.tanggal.length && !seriL ? `Rekap ${ptBulan(L.bulan)} tidak memuat ${u.nama}.` : '');
+  box.className = 'pt-hari';
+  box.innerHTML = `${catatan ? `<p class="pt-note">${esc(catatan)}</p>` : ''}
+    <h6 class="pt-chart-title">Per tanggal</h6>
+    <div class="pt-chart"><canvas id="pt-chart-hari" role="img" aria-label="${esc(`Pelunasan per tanggal ${u.nama}. `
+      + deret.map((x) => `${ptBulan(x.bln)}: ${ringkas(x.D, (i) => x.D.isi[i][1])}`).join('. '))}"></canvas></div>
+    <h6 class="pt-chart-title">Kumulatif</h6>
+    <div class="pt-chart"><canvas id="pt-chart-kum" role="img" aria-label="${esc(`Pelunasan kumulatif ${u.nama}. `
+      + deret.map((x) => `${ptBulan(x.bln)} s.d. tgl ${x.D.akhir}: ${ptRp(x.D.kum[x.D.akhir - 1])}`).join('. '))}"></canvas></div>`;
   if (!window.Chart) return;
   Chart.defaults.font.family = "'Poppins', sans-serif";
   Chart.defaults.color = '#64748b';
+  const selisih = (it) => {
+    if (!B) return '';
+    const i = it[0].dataIndex, a = it.find((c) => !deret[c.datasetIndex].lalu), b = it.find((c) => deret[c.datasetIndex].lalu);
+    if (!a || !b || i >= d) return '';
+    const x = a.parsed.y - b.parsed.y;
+    return `Selisih ${x > 0 ? '+' : x < 0 ? '−' : ''}${rupiah(Math.abs(x))}`;
+  };
+  // Objek opsi dibuat baru per grafik: shotGrafik mengubah ukuran huruf di objek opsi satu grafik saja.
+  const legenda = () => ({ display: !!B, position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, font: { size: 10, weight: '600' } } });
+  const skala = () => ({
+    x: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' }, maxRotation: 0, autoSkip: true } },
+    y: { beginAtZero: true, grace: '8%', ticks: { font: { size: 10 }, callback: (x) => npsNum(x) } },
+  });
   PT.charts.hari = new Chart($('pt-chart-hari'), {
     type: 'bar',
     data: {
       labels: hariKe.map(String),
-      datasets: [{ label: 'Pelunasan RPPTL', data: isi.map((x) => (x ? x[1] : null)), backgroundColor: PT_TEMA.harian.c, borderRadius: 4, maxBarThickness: 28 }],
+      datasets: deret.map((x) => ({ label: ptBulan(x.bln), data: x.D.isi.map((v) => (v ? v[1] : null)), backgroundColor: x.warna, borderRadius: 4, maxBarThickness: B ? 16 : 28 })),
     },
     options: {
-      responsive: true, maintainAspectRatio: false, layout: { padding: { top: 8 } },
+      responsive: true, maintainAspectRatio: false, layout: { padding: { top: 8 } }, interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { display: false },
+        legend: legenda(),
         datalabels: { display: false },
-        tooltip: { callbacks: { title: (it) => hari(it[0].dataIndex + 1), label: (c) => ` ${rupiah(c.parsed.y)}, ${ptNum(isi[c.dataIndex][0])} lbr` } },
+        tooltip: { filter: (c) => c.parsed.y != null, callbacks: {
+          title: (it) => (B ? `Tanggal ${it[0].dataIndex + 1}` : hari(r.bulan, it[0].dataIndex + 1)),
+          label: (c) => { const x = deret[c.datasetIndex]; return ` ${B ? hari(x.bln, c.dataIndex + 1) + ': ' : ''}${rupiah(c.parsed.y)}, ${ptNum(x.D.isi[c.dataIndex][0])} lbr`; },
+          footer: selisih } },
       },
-      scales: {
-        x: { grid: { display: false }, ticks: { font: { size: 10, weight: '600' }, maxRotation: 0, autoSkip: true } },
-        y: { beginAtZero: true, grace: '8%', ticks: { font: { size: 10 }, callback: (x) => npsNum(x) } },
+      scales: skala(),
+    },
+  });
+  // Kumulatif: bulan lalu garis putus-putus. Label nilai di ujung tiap garis, di sisi yang menjauhi garis lain.
+  const ujung = deret.map((x) => x.D.akhir - 1);
+  const nilai = (j, i) => (deret[j] ? deret[j].D.kum[i] : null);
+  PT.charts.kum = new Chart($('pt-chart-kum'), {
+    type: 'line',
+    plugins: window.ChartDataLabels ? [ChartDataLabels] : [],
+    data: {
+      labels: hariKe.map(String),
+      datasets: deret.map((x, j) => ({ label: ptBulan(x.bln), data: x.D.kum, borderColor: x.warna, backgroundColor: x.lalu ? '#fff' : x.warna,
+        borderWidth: x.lalu ? 2 : 2.5, borderDash: x.lalu ? [6, 4] : [], tension: 0, spanGaps: false,
+        pointRadius: (c) => (c.dataIndex === ujung[j] ? 4 : 0), pointHoverRadius: 4, pointBorderWidth: 2 })),
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, layout: { padding: { top: 18, right: 36 } }, interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: legenda(),
+        tooltip: { filter: (c) => c.parsed.y != null, callbacks: {
+          title: (it) => `s.d. tanggal ${it[0].dataIndex + 1}`,
+          label: (c) => ` ${deret[c.datasetIndex].bln ? ptBulan(deret[c.datasetIndex].bln) : ''}: ${rupiah(c.parsed.y)}`,
+          footer: selisih } },
+        datalabels: {
+          display: (c) => c.dataIndex === ujung[c.datasetIndex],
+          align: (c) => { const lain = nilai(1 - c.datasetIndex, c.dataIndex); return lain != null && lain > c.dataset.data[c.dataIndex] ? 'bottom' : 'top'; },
+          anchor: 'center', offset: 6, clamp: true, color: '#334155', font: { size: 10, weight: 'bold' },
+          formatter: (v, c) => `${B ? DT_BLN[Number(deret[c.datasetIndex].bln.slice(5, 7)) - 1] + ' ' : ''}${npsNum(v)}`,
+        },
       },
+      scales: skala(),
     },
   });
 }
