@@ -2391,6 +2391,7 @@ const PT_LEMBAR = ['1 lembar', '2 lembar', '>2 lembar'];
 // UP3 dan grafik; ts = latar baris UP3 (teks c di atasnya >= 5.2:1).
 const PT_TEMA = {
   harian: { c: '#125D72', ts: '#E6F2F5' },     // navy PLN
+  hari: { c: '#5B3F8C', ts: '#F0ECF6' },       // ungu tua (pelunasan harian)
   rata: { c: '#2F5496', ts: '#EAF0F8' },       // biru
   kogol: { c: '#44546A', ts: '#EDF0F4' },      // abu kebiruan
   nonkogol: { c: '#7F6000', ts: '#F8F3E3' },   // emas tua
@@ -2400,8 +2401,8 @@ const ptGaya = (k) => `--c:${PT_TEMA[k].c};--ts:${PT_TEMA[k].ts}`;
 // Grafik saldo rata-rata: realisasi warna kartunya, bulan berjalan emas tua, target abu-abu. Emas dan abu-abu >= 4.5:1
 // di latar putih karena label angkanya ikut warna garis.
 const PT_RATA_WARNA = { real: PT_TEMA.rata.c, kini: '#A16207', target: '#64748B' };
-// Pelunasan harian: bulan ini warna kartu, bulan lalu cokelat tua (lolos uji CVD terhadap #125D72, kontras >= 3:1).
-const PT_HARI_WARNA = { kini: PT_TEMA.harian.c, lalu: '#B45309' };
+// Pelunasan harian: bulan ini warna kartunya, bulan lalu cokelat tua (lolos uji CVD terhadap #5B3F8C, kontras >= 3:1).
+const PT_HARI_WARNA = { kini: PT_TEMA.hari.c, lalu: '#B45309' };
 const PT = { res: null, m: null, error: '', loading: null, view: 'harian', rataUnit: '', hariUnit: '', charts: {},
   tl: { res: null, rows: [], byId: {}, loading: null, error: '', unit: '', st: '', lbr: '', q: '', target: '' } };
 
@@ -2725,13 +2726,7 @@ function ptRenderHarian() {
       <tbody>${m.ulp.map((u) => `<tr>${ptUnitTh(u)}${baris2(u)}</tr>`).join('')}</tbody>
       <tfoot><tr>${ptUnitTh(up3)}${baris2(up3)}</tr></tfoot></table></div></section>`;
 
-  // 3. Pelunasan harian dari tab REKAP_PELUNASAN (isi diatur ptRenderHari)
-  const s3 = `<section class="pt-sec">
-    <div class="pt-head"><div><h6 class="pt-sec-title" id="pt-hari-title"></h6><div class="dt-sub" id="pt-hari-sub"></div></div>
-      ${m.rekap.tanggal.length ? pilihUnit('pt-hari-unit') : ''}</div>
-    <ul class="dt-facts" id="pt-hari-facts"></ul><div id="pt-hari-box"></div></section>`;
-
-  // 4. Sisa per kogol, urutan kolom seperti Excel: Kogol 0, 2, 3, 4, lalu total Non Kogol 1 & 2 (0, 3, 4)
+  // 3. Sisa per kogol, urutan kolom seperti Excel: Kogol 0, 2, 3, 4, lalu total Non Kogol 1 & 2 (0, 3, 4)
   const baris4 = (u) => {
     const s = u.saldo;
     return `${ptTd(s[0][0], 's')}${ptTd(s[0][1])}${ptTd(s[0][2])}${ptTd(s[0][1] + s[0][2], 'b')}`
@@ -2749,11 +2744,19 @@ function ptRenderHarian() {
       <tbody>${m.ulp.map((u) => `<tr>${ptUnitTh(u)}${baris4(u)}</tr>`).join('')}</tbody>
       <tfoot><tr>${ptUnitTh(up3)}${baris4(up3)}</tr></tfoot></table></div></section>`;
 
-  // Bagian 1 s.d. 4 dalam satu kartu dengan satu tombol unduh gambar.
+  // Bagian 1 s.d. 3 dalam satu kartu dengan satu tombol unduh gambar.
   const c1 = `<div class="chart-card mb-4 pt-tema" id="pt-harian-card" style="${ptGaya('harian')}">
     ${ptHead(`Saldo piutang Non Kogol 1 &amp; 2, SOREK ${esc(bln)}`, `Kogol 0, 3 dan 4 per ULP, posisi ${esc(m.stamp)}`,
       `Saldo Piutang - Harian ${bln} - posisi ${m.stamp}`)}
-    ${s1}${s2}${s3}${s4}</div>`;
+    ${s1}${s2}${s4}</div>`;
+
+  // Pelunasan harian dari tab REKAP_PELUNASAN dan REKAP_PELUNASAN_LALU: kartu sendiri dengan tombol unduh sendiri.
+  // Judul, keterangan, angka dan grafik diisi ptRenderHari; judul memuat nama unit karena pilihan unit tidak ikut di gambar.
+  const c3 = `<div class="chart-card mb-4 pt-tema" id="pt-hari-card" style="${ptGaya('hari')}">
+    <div class="pt-head pt-band"><div><h6 class="dt-title" id="pt-hari-title"></h6><div class="dt-sub" id="pt-hari-sub"></div></div>
+      <div class="pt-tools">${shotBtn('Saldo Piutang - Pelunasan harian')}</div></div>
+    ${m.rekap.tanggal.length ? pilihUnit('pt-hari-unit') : ''}
+    <ul class="dt-facts" id="pt-hari-facts"></ul><div id="pt-hari-box"></div></div>`;
 
   // Saldo rata-rata akhir bulan terhadap target: tabel dan grafik per unit, kartu sendiri dengan tombol unduh sendiri.
   // Realisasi = rata-rata Jan s.d. bulan berjalan; bulan berjalan dari sisa saldo Non Kogol 1 & 2 hari ini.
@@ -2781,7 +2784,7 @@ function ptRenderHarian() {
     <div id="pt-tl-body"></div>
     <input type="file" id="tl-file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true"></div>`;
 
-  $('pt-v-harian').innerHTML = c1 + c5 + c7;
+  $('pt-v-harian').innerHTML = c1 + c3 + c5 + c7;
   $('pt-rata-unit').value = PT.rataUnit || up3.kode;
   if ($('pt-hari-unit')) $('pt-hari-unit').value = PT.hariUnit || up3.kode;
   ptRenderRata();
@@ -3083,6 +3086,8 @@ function ptRenderHari() {
   const ada = !!(r.tanggal.length && seri);
   const banding = ada && !!seriL;
   $('pt-hari-title').textContent = `Pelunasan harian${r.bulan ? ' ' + ptBulan(r.bulan) : ''}${banding ? ' dibanding ' + ptBulan(L.bulan) : ''}${ada ? ', ' + u.nama : ''}`;
+  const shot = document.querySelector('#pt-hari-card .btn-shot');
+  if (shot) shot.dataset.name = `Saldo Piutang - Pelunasan harian ${ptBulan(r.bulan)}${banding ? ' vs ' + ptBulan(L.bulan) : ''} - ${u.nama}`;
   if (!ada) {
     $('pt-hari-sub').textContent = '';
     $('pt-hari-facts').innerHTML = '';
