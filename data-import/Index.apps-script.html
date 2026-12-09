@@ -2330,6 +2330,10 @@ const ptNum = (n) => (n == null || !isFinite(n) ? '–' : Math.round(n).toLocale
 const ptPct = (x) => (x == null || !isFinite(x) ? '–' : (x * 100).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%');
 const ptRp = (n) => (n == null || !isFinite(n) ? '–' : rupiahSingkat(n));
 const ptBulan = (ym) => (ym ? `${DT_BLN_PANJANG[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : '');
+// Judul tooltip dari titik pertama yang lolos filter. Bila semua titik tersaring (tanggal tanpa data), Chart.js tetap
+// memanggil callback dengan daftar kosong: tanpa penjagaan ini galatnya merusak status tooltip dan menghentikan
+// gambar ulang semua grafik di halaman.
+const ptTipJudul = (it, f) => (it.length ? f(it[0].dataIndex) : '');
 const ptGeserBulan = (ym, n) => { const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 const ptJmlHari = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
 const ptWaktu = (w) => (w ? `${dtTgl(dtDate(w), true)}${w.length > 10 ? ', ' + w.slice(11, 16) : ''} WITA` : '');
@@ -2961,7 +2965,7 @@ function ptRenderRata() {
       plugins: {
         legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, font: { size: 10, weight: '600' } } },
         tooltip: { filter: (c) => c.parsed.y != null && !(c.datasetIndex === 1 && c.dataIndex === n - 1),
-          callbacks: { title: (it) => `${DT_BLN_PANJANG[it[0].dataIndex]} ${tahun}`, label: (c) => ` ${c.dataset.label}: ${rupiah(c.parsed.y)}` } },
+          callbacks: { title: (it) => ptTipJudul(it, (i) => `${DT_BLN_PANJANG[i]} ${tahun}`), label: (c) => ` ${c.dataset.label}: ${rupiah(c.parsed.y)}` } },
         datalabels: {
           display: (c) => (c.datasetIndex === 0 && c.dataIndex === n - 1) || (c.datasetIndex === 1 && c.dataIndex === n),
           // Label bulan terakhir di sisi yang tidak dilewati garis putus-putus ke bulan berjalan.
@@ -3062,7 +3066,7 @@ function ptRenderHari() {
   Chart.defaults.font.family = "'Poppins', sans-serif";
   Chart.defaults.color = '#64748b';
   const selisih = (it) => {
-    if (!B) return '';
+    if (!B || !it.length) return '';
     const i = it[0].dataIndex, a = it.find((c) => !deret[c.datasetIndex].lalu), b = it.find((c) => deret[c.datasetIndex].lalu);
     if (!a || !b || i >= d) return '';
     const x = a.parsed.y - b.parsed.y;
@@ -3086,7 +3090,7 @@ function ptRenderHari() {
         legend: legenda(),
         datalabels: { display: false },
         tooltip: { filter: (c) => c.parsed.y != null, callbacks: {
-          title: (it) => (B ? `Tanggal ${it[0].dataIndex + 1}` : hari(r.bulan, it[0].dataIndex + 1)),
+          title: (it) => ptTipJudul(it, (i) => (B ? `Tanggal ${i + 1}` : hari(r.bulan, i + 1))),
           label: (c) => { const x = deret[c.datasetIndex]; return ` ${B ? hari(x.bln, c.dataIndex + 1) + ': ' : ''}${rupiah(c.parsed.y)}, ${ptNum(x.D.isi[c.dataIndex][0])} lbr`; },
           footer: selisih } },
       },
@@ -3110,7 +3114,7 @@ function ptRenderHari() {
       plugins: {
         legend: legenda(),
         tooltip: { filter: (c) => c.parsed.y != null, callbacks: {
-          title: (it) => `s.d. tanggal ${it[0].dataIndex + 1}`,
+          title: (it) => ptTipJudul(it, (i) => `s.d. tanggal ${i + 1}`),
           label: (c) => ` ${deret[c.datasetIndex].bln ? ptBulan(deret[c.datasetIndex].bln) : ''}: ${rupiah(c.parsed.y)}`,
           footer: selisih } },
         datalabels: {
