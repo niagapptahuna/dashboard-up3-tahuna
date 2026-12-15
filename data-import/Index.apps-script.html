@@ -2413,6 +2413,8 @@ function ptModel(res) {
     u.lembar = res.lembar[k];
     u.sisa = PT_SISA.reduce((a, g) => ({ lbr: a.lbr + s[g][0], rp: a.rp + s[g][1] + s[g][2] }), { lbr: 0, rp: 0 });
     u.sorek = { lbr: pilih(k, (x) => ambil('sorek', x, (o) => o.lbr)), rp: pilih(k, (x) => ambil('sorek', x, (o) => o.rp)) };
+    // RPPTL SOREK per kogol 0 s.d. 4 (kolom RPPTL KOGOL n di PIUTANG_INPUT), untuk kartu pelunasan kumulatif.
+    u.sorekKg = [0, 1, 2, 3, 4].map((g) => pilih(k, (x) => ambil('sorek', x, (o) => (o.kogol ? o.kogol[g] : null))));
     u.pel = { lbr: kurang(u.sorek.lbr, u.sisa.lbr), rp: kurang(u.sorek.rp, u.sisa.rp) };
     u.prog = { lbr: bagi(u.pel.lbr, u.sorek.lbr), rp: bagi(u.pel.rp, u.sorek.rp) };
     const p = dariLog(lalu, k);
@@ -3014,11 +3016,19 @@ function ptRenderPelTgl() {
   const hariL = tglL ? Number(tglL.slice(8, 10)) : 0;
   const rentang = (t) => `1 s.d. ${tglPendek(t)}`;
   $('pt-pel-title').textContent = `Pelunasan 1 s.d. ${tglPanjang(tgl)}${tglL ? ' dibanding 1 s.d. ' + tglPanjang(tglL) : ''}`;
-  $('pt-pel-sub').textContent = 'Kumulatif per ULP menurut tanggal buku, kogol 0, 3 dan 4, Rp = RPPTL';
+  $('pt-pel-sub').textContent = 'Kumulatif per ULP menurut tanggal buku, kogol 0, 3 dan 4, Rp = RPPTL, SOREK dari PIUTANG_INPUT';
   const shot = document.querySelector('#pt-pel-card .btn-shot');
   if (shot) shot.dataset.name = `Saldo Piutang - Pelunasan kumulatif kogol 0, 3, 4 - sd ${tglPanjang(tgl)}${tglL ? ' vs sd ' + tglPanjang(tglL) : ''}`;
 
   const KG = PT_SISA.map(String);
+  // SOREK bulan berjalan (RPPTL per kogol) hanya ditampilkan bila bulannya sama dengan bulan Rekap pelunasan.
+  const adaSorek = !!m.bulan && m.bulan === S.bulan;
+  const blnS = adaSorek ? DT_BLN[Number(m.bulan.slice(5, 7)) - 1] : '';
+  const sorek = (kg, u) => {
+    if (!adaSorek) return null;
+    const v = (kg === 'j' ? KG : [kg]).map((g) => u.sorekKg[Number(g)]);
+    return v.every((x) => x != null) ? v.reduce((p, q) => p + q, 0) : null;
+  };
   // [lbr, RPPTL] kumulatif tanggal 1 s.d. hari h untuk satu kogol, atau jumlah kogol 0, 3 dan 4 bila kg = 'j'.
   const kum = (D, kg, k, h) => {
     if (!h) return null;
@@ -3037,12 +3047,13 @@ function ptRenderPelTgl() {
     return `<td class="${x > 0 ? 'naik' : 'turun'}">${x > 0 ? '▲' : '▼'} ${Math.abs(x * 100).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</td>`;
   };
   const baris = (kg, u) => {
-    const a = kum(S, kg, u.kode, hari), b = kum(L, kg, u.kode, hariL);
-    return `${ptTd(a && a[0], 's')}${ptTd(a && a[1], 'b')}` + (tglL
+    const a = kum(S, kg, u.kode, hari), b = kum(L, kg, u.kode, hariL), sk = sorek(kg, u);
+    return (adaSorek ? ptTd(sk, 's') : '') + `${ptTd(a && a[0], 's')}${ptTd(a && a[1], 'b')}`
+      + (adaSorek ? ptTdPct(a && sk ? a[1] / sk : null) : '') + (tglL
       ? `${ptTd(b && b[0], 's')}${ptTd(b && b[1])}${ubah(a && b ? a[0] - b[0] : null, 's')}${ubah(a && b ? a[1] - b[1] : null)}${persen(a && a[1], b && b[1])}`
       : '');
   };
-  const ada = (kg) => [kum(S, kg, m.up3.kode, hari), kum(L, kg, m.up3.kode, hariL)].some((v) => v && (v[0] || v[1]));
+  const ada = (kg) => [kum(S, kg, m.up3.kode, hari), kum(L, kg, m.up3.kode, hariL)].some((v) => v && (v[0] || v[1])) || sorek(kg, m.up3) > 0;
 
   const a = kum(S, 'j', m.up3.kode, hari), b = kum(L, 'j', m.up3.kode, hariL);
   const blnL = tglL ? DT_BLN[Number(tglL.slice(5, 7)) - 1] : '';
@@ -3051,7 +3062,9 @@ function ptRenderPelTgl() {
     const pct = b[1] > 0 ? Math.abs(sel / b[1] * 100).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%' : '';
     const arah = sel > 0 ? ['hijau', '▲', 'Naik'] : sel < 0 ? ['merah', '▼', 'Turun'] : ['', '=', 'Sama dengan'];
     const naik = m.ulp.filter((u) => { const x = kum(S, 'j', u.kode, hari), y = kum(L, 'j', u.kode, hariL); return x && y && x[1] > y[1]; }).length;
+    const sj = sorek('j', m.up3);
     $('pt-pel-facts').innerHTML = `<li><b>${ptRp(a[1])}</b>${rentang(tgl)}, ${ptNum(a[0])} lbr</li>
+      ${sj ? `<li><b>${ptPct(a[1] / sj)}</b>Dari SOREK ${blnS} ${ptRp(sj)}</li>` : ''}
       <li><b>${ptRp(b[1])}</b>${rentang(tglL)}, ${ptNum(b[0])} lbr</li>
       <li><b${arah[0] ? ` class="pt-lv-${arah[0]}"` : ''}>${arah[1]} ${pct || ptRp(Math.abs(sel))}</b>${sel ? `${arah[2]} ${ptRp(Math.abs(sel))} dari ${blnL}` : `${arah[2]} ${blnL}`}</li>
       <li><b>${naik} dari ${m.ulp.length} ULP</b>Lebih tinggi dari ${blnL}</li>`;
@@ -3060,14 +3073,18 @@ function ptRenderPelTgl() {
   }
 
   const terakhirL = L.tanggal.length ? L.tanggal[L.tanggal.length - 1] : '';
+  const sorekKurang = adaSorek && m.ulp.some((u) => KG.some((g) => u.sorekKg[Number(g)] == null));
   const catatan = [
+    m.bulan && !adaSorek ? `SOREK di tab PIUTANG_INPUT untuk ${ptBulan(m.bulan)}, bukan ${ptBulan(S.bulan)}, jadi kolom SOREK tidak ditampilkan.` : '',
+    sorekKurang ? 'RPPTL KOGOL 0, 3 dan 4 di tab PIUTANG_INPUT belum lengkap untuk semua ULP; yang kosong ditulis –.' : '',
     L.catatan,
     tglL && terakhirL < tglL ? `Rekap ${ptBulan(L.bulan)} hanya sampai ${tglPendek(terakhirL)}, jadi pembanding belum lengkap sampai ${tglPendek(tglL)}.` : '',
   ].filter(Boolean);
   const kepala = `<thead><tr><th rowspan="2" class="pt-unit" scope="col">Unit</th>
-      <th colspan="2" class="s" scope="colgroup">${esc(rentang(tgl))}</th>
+      ${adaSorek ? `<th class="s" scope="col">SOREK ${esc(blnS)}</th>` : ''}
+      <th colspan="${adaSorek ? 3 : 2}" class="s" scope="colgroup">${esc(rentang(tgl))}</th>
       ${tglL ? `<th colspan="2" class="s" scope="colgroup">${esc(rentang(tglL))}</th><th colspan="3" class="s" scope="colgroup">Naik / turun</th>` : ''}</tr>
-      <tr>${ptPair('Lbr', 'Rp')}${tglL ? `${ptPair('Lbr', 'Rp')}${ptPair('Lbr', 'Rp')}<th scope="col">%</th>` : ''}</tr></thead>`;
+      <tr>${adaSorek ? '<th scope="col" class="s">Rp</th>' : ''}${ptPair('Lbr', 'Rp')}${adaSorek ? '<th scope="col">% SOREK</th>' : ''}${tglL ? `${ptPair('Lbr', 'Rp')}${ptPair('Lbr', 'Rp')}<th scope="col">%</th>` : ''}</tr></thead>`;
   const bagian = (kg, judul) => `<section class="pt-sec"><h6 class="pt-sec-title">${judul}</h6>${ada(kg)
     ? `<div class="pt-wrap" tabindex="0" aria-label="Tabel pelunasan ${judul.toLowerCase()} per ULP, dapat digeser"><table class="pt-table">${kepala}
       <tbody>${m.ulp.map((u) => `<tr>${ptUnitTh(u)}${baris(kg, u)}</tr>`).join('')}</tbody>
